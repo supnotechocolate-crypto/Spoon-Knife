@@ -1,0 +1,258 @@
+-- Topi Hub Glass: lớp giao diện bọc ngoài, KHÔNG sửa code gốc
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local UIS = game:GetService("UserInputService")
+local LP = Players.LocalPlayer
+local PlayerGui = LP:WaitForChild("PlayerGui")
+-- chọn nơi đặt GUI; executor không cho dùng CoreGui thì dùng PlayerGui
+local Root = PlayerGui
+pcall(function()
+	local r = (gethui and gethui()) or game:GetService("CoreGui")
+	local t = Instance.new("ScreenGui")
+	t.Name = "S_Test"
+	t.Parent = r
+	t:Destroy()
+	Root = r
+end)
+
+local LIGHT = Color3.fromRGB(150, 225, 255)
+local DEEP = Color3.fromRGB(0, 80, 210)
+local GLASS = Color3.fromRGB(9, 20, 40)
+local ROW = Color3.fromRGB(5, 13, 30) -- màu ô chức năng
+
+local cfg = { vi = true, border = true, shine = true, glass = 0.18 }
+local hubs, texts, glassed, borders, shines, windows = {}, {}, {}, {}, {}, {}
+
+local VI = {
+	["main"]="Chính", ["home"]="Trang chủ", ["setting"]="Cài đặt", ["settings"]="Cài đặt",
+	["player"]="Người chơi", ["players"]="Người chơi", ["teleport"]="Dịch chuyển",
+	["shop"]="Cửa hàng", ["misc"]="Khác", ["visual"]="Hiển thị", ["combat"]="Chiến đấu",
+	["farm"]="Cày", ["auto farm"]="Tự động cày", ["auto farm level"]="Tự động cày cấp",
+	["auto click"]="Tự động bấm", ["auto collect"]="Tự động nhặt", ["speed"]="Tốc độ",
+	["walk speed"]="Tốc độ chạy", ["walkspeed"]="Tốc độ chạy", ["jump power"]="Lực nhảy",
+	["fly"]="Bay", ["noclip"]="Đi xuyên tường", ["infinite jump"]="Nhảy vô hạn",
+	["server"]="Máy chủ", ["server hop"]="Đổi máy chủ", ["rejoin"]="Vào lại",
+	["stats"]="Chỉ số", ["raid"]="Đột kích", ["fruit"]="Trái", ["weapon"]="Vũ khí",
+	["select weapon"]="Chọn vũ khí", ["refresh"]="Làm mới", ["close"]="Đóng",
+}
+
+local function new(class, props, parent)
+	local o = Instance.new(class)
+	for k, v in pairs(props) do o[k] = v end
+	o.Parent = parent
+	return o
+end
+
+local function corner(o, r)
+	if not o:FindFirstChildOfClass("UICorner") then new("UICorner", {CornerRadius = UDim.new(0, r)}, o) end
+end
+
+local seq = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, LIGHT), ColorSequenceKeypoint.new(0.25, DEEP),
+	ColorSequenceKeypoint.new(0.5, LIGHT), ColorSequenceKeypoint.new(0.75, DEEP),
+	ColorSequenceKeypoint.new(1, LIGHT),
+})
+
+local function glowBorder(o, thick)
+	local s = new("UIStroke", {Thickness = thick, Color = Color3.new(1, 1, 1),
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Enabled = cfg.border}, o)
+	table.insert(borders, {stroke = s, grad = new("UIGradient", {Color = seq}, s)})
+end
+
+local function addShine(win)
+	for _, c in ipairs(win:GetChildren()) do
+		if c:IsA("UIListLayout") or c:IsA("UIGridLayout") or c:IsA("UIPageLayout") then return end
+	end
+	local f = new("Frame", {Name = "S_Shine", Size = UDim2.fromScale(1, 1), BorderSizePixel = 0,
+		BackgroundColor3 = Color3.new(1, 1, 1), ZIndex = 50, Visible = cfg.shine}, win)
+	corner(f, 14)
+	local g = new("UIGradient", {Rotation = 25, Offset = Vector2.new(-1.2, 0),
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.4, 1),
+			NumberSequenceKeypoint.new(0.5, 0.82), NumberSequenceKeypoint.new(0.6, 1),
+			NumberSequenceKeypoint.new(1, 1)})}, f)
+	TweenService:Create(g, TweenInfo.new(1.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, false, 1.4),
+		{Offset = Vector2.new(1.2, 0)}):Play()
+	table.insert(shines, f)
+end
+
+local function translate(o)
+	local d = texts[o]
+	if not d or d.busy then return end
+	local key = d.original:lower():match("^%s*(.-)%s*$")
+	d.busy = true
+	o.Text = (cfg.vi and VI[key]) or d.original
+	d.shown = o.Text
+	d.busy = false
+end
+
+local function isWindow(o)
+	if not (o:IsA("Frame") or o:IsA("ImageLabel")) then return false end
+	local s = o.AbsoluteSize
+	local screen = workspace.CurrentCamera.ViewportSize
+	if s.X < 260 or s.Y < 160 or (s.X > screen.X * 0.95 and s.Y > screen.Y * 0.9) then return false end
+	if o.BackgroundTransparency > 0.9 then return false end
+	for _, w in ipairs(windows) do
+		if o:IsDescendantOf(w) then return false end
+	end
+	return true
+end
+
+-- ô chức năng: kính tối, đậm, viền xanh mảnh
+local rows = {}
+local function styleRow(o)
+	if rows[o] then return true end
+	if not (o:IsA("Frame") or o:IsA("TextButton")) or o.BackgroundTransparency > 0.97 then return false end
+	local s = o.AbsoluteSize
+	if s.X < 140 or s.Y < 24 or s.Y > 90 then return false end
+	rows[o] = true
+	local function paint()
+		if o.BackgroundColor3 ~= ROW then o.BackgroundColor3 = ROW end
+		if math.abs(o.BackgroundTransparency - 0.08) > 0.01 then o.BackgroundTransparency = 0.08 end
+	end
+	paint()
+	o:GetPropertyChangedSignal("BackgroundColor3"):Connect(paint)
+	o:GetPropertyChangedSignal("BackgroundTransparency"):Connect(paint)
+	corner(o, 10)
+	local st
+	for _, c in ipairs(o:GetChildren()) do
+		if c:IsA("UIStroke") then st = c break end
+	end
+	st = st or new("UIStroke", {}, o)
+	st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	st.Color, st.Thickness, st.Transparency = LIGHT, 1.2, 0.55
+	if o:IsA("Frame") then
+		local g = o:FindFirstChildOfClass("UIGradient") or new("UIGradient", {}, o)
+		g.Rotation = 90
+		g.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(140, 160, 200))
+	end
+	return true
+end
+
+local function style(o)
+	if o.Name:sub(1, 2) == "S_" then return end
+	if o:IsA("TextLabel") or o:IsA("TextButton") then
+		if not texts[o] then
+			texts[o] = {original = o.Text}
+			o:GetPropertyChangedSignal("Text"):Connect(function()
+				local d = texts[o]
+				if not d.busy and o.Text ~= d.shown then d.original = o.Text; translate(o) end
+			end)
+			translate(o)
+		end
+	end
+	if not o:IsA("GuiObject") then return end
+	if not styleRow(o) and (o:IsA("Frame") or o:IsA("ScrollingFrame") or o:IsA("TextButton")) and o.BackgroundTransparency < 0.5 then
+		local s = o.AbsoluteSize
+		-- bỏ qua các chi tiết nhỏ (công tắc, thanh trượt) để giữ màu trạng thái
+		if s.X >= 90 and s.Y >= 24 then
+			local big = not o:IsA("TextButton")
+			if big then
+				o.BackgroundColor3 = GLASS
+				o.BackgroundTransparency = cfg.glass
+				table.insert(glassed, o)
+			end
+			corner(o, big and 14 or 8)
+		end
+	end
+	if isWindow(o) then
+		table.insert(windows, o)
+		corner(o, 14)
+		glowBorder(o, 2.5)
+		addShine(o)
+	end
+end
+
+local function hook(gui)
+	if not gui:IsA("ScreenGui") or gui.Name:sub(1, 2) == "S_" or table.find(hubs, gui) then return end
+	table.insert(hubs, gui)
+	task.wait(0.5)
+	for _, d in ipairs(gui:GetDescendants()) do pcall(style, d) end
+	gui.DescendantAdded:Connect(function(d) task.defer(pcall, style, d) end)
+end
+
+-- chỉ bắt GUI xuất hiện trong 30 giây đầu sau khi chạy
+local conns = {}
+for _, place in ipairs({Root, PlayerGui}) do
+	table.insert(conns, place.ChildAdded:Connect(function(g) task.spawn(hook, g) end))
+end
+task.delay(30, function() for _, c in ipairs(conns) do c:Disconnect() end end)
+
+RunService.RenderStepped:Connect(function()
+	local r = (os.clock() * 90) % 360
+	for _, b in ipairs(borders) do b.grad.Rotation = r end
+end)
+
+---------------- Nút S + bảng cài đặt ----------------
+local ui = new("ScreenGui", {Name = "S_Glass", ResetOnSpawn = false, DisplayOrder = 999}, Root)
+
+local logo = new("TextButton", {Name = "S_Logo", Size = UDim2.fromOffset(52, 52),
+	Position = UDim2.new(0, 14, 0.35, 0), BackgroundColor3 = GLASS, BackgroundTransparency = 0.15,
+	Text = "S", TextColor3 = Color3.new(1, 1, 1), TextSize = 32, Font = Enum.Font.GothamBlack}, ui)
+corner(logo, 26)
+new("UIGradient", {Color = ColorSequence.new(Color3.new(1, 1, 1), LIGHT), Rotation = 90}, logo)
+glowBorder(logo, 3)
+
+local panel = new("Frame", {Name = "S_Panel", Size = UDim2.fromOffset(230, 196),
+	Position = UDim2.new(0, 76, 0.35, 0), BackgroundColor3 = GLASS, BackgroundTransparency = 0.18,
+	Visible = false}, ui)
+corner(panel, 14)
+glowBorder(panel, 2)
+new("UIListLayout", {Padding = UDim.new(0, 6), HorizontalAlignment = Enum.HorizontalAlignment.Center}, panel)
+new("UIPadding", {PaddingTop = UDim.new(0, 8)}, panel)
+
+local function button(label, fn)
+	local b = new("TextButton", {Name = "S_Btn", Size = UDim2.new(1, -16, 0, 30),
+		BackgroundColor3 = DEEP, BackgroundTransparency = 0.45, TextColor3 = Color3.new(1, 1, 1),
+		Font = Enum.Font.GothamMedium, TextSize = 14, Text = label()}, panel)
+	corner(b, 8)
+	b.Activated:Connect(function() fn(); b.Text = label() end)
+end
+
+local function onOff(v) return v and "Bật" or "Tắt" end
+
+button(function() return "Ẩn / hiện menu" end, function()
+	for _, g in ipairs(hubs) do if g.Parent then g.Enabled = not g.Enabled end end
+end)
+button(function() return "Tiếng Việt: " .. onOff(cfg.vi) end, function()
+	cfg.vi = not cfg.vi
+	for o in pairs(texts) do pcall(translate, o) end
+end)
+button(function() return "Viền chạy: " .. onOff(cfg.border) end, function()
+	cfg.border = not cfg.border
+	for _, b in ipairs(borders) do b.stroke.Enabled = cfg.border end
+end)
+button(function() return "Bóng loáng: " .. onOff(cfg.shine) end, function()
+	cfg.shine = not cfg.shine
+	for _, f in ipairs(shines) do f.Visible = cfg.shine end
+end)
+button(function() return "Độ trong của kính: " .. math.floor(cfg.glass * 100 + 0.5) .. "%" end, function()
+	cfg.glass = cfg.glass >= 0.5 and 0.05 or cfg.glass + 0.17
+	for _, f in ipairs(glassed) do f.BackgroundTransparency = cfg.glass end
+end)
+
+-- kéo nút S; chạm nhẹ để mở cài đặt
+local dragging, start, startPos, moved
+logo.InputBegan:Connect(function(i)
+	if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+		dragging, moved, start, startPos = true, false, i.Position, logo.Position
+	end
+end)
+UIS.InputChanged:Connect(function(i)
+	if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+		local d = i.Position - start
+		if d.Magnitude > 6 then moved = true end
+		logo.Position = startPos + UDim2.fromOffset(d.X, d.Y)
+		panel.Position = logo.Position + UDim2.fromOffset(62, 0)
+	end
+end)
+UIS.InputEnded:Connect(function(i)
+	if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+		if dragging and not moved then panel.Visible = not panel.Visible end
+		dragging = false
+	end
+end)
+
+---------------- Chạy script gốc ----------------
+loadstring(game:HttpGet("https://raw.githubusercontent.com/46ggihut-beep/Test/refs/heads/main/Topi_Hub_Glass.lua"))()
